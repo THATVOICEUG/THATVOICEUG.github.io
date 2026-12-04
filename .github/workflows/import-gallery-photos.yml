@@ -1,0 +1,73 @@
+name: Import original THATVOICE gallery photos
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "index.html"
+      - ".github/workflows/import-gallery-photos.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import-gallery:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out website
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download original Blogger photographs
+        run: |
+          python - <<'PY'
+          import html, os, re, urllib.request
+          from urllib.parse import urlparse
+          from pathlib import Path
+
+          page = Path("index.html")
+          source = page.read_text(encoding="utf-8")
+          urls = re.findall(r'<img[^>]+src=["\'](https://blogger\.googleusercontent\.com/[^"\']+)["\']', source)
+          unique = list(dict.fromkeys(html.unescape(u) for u in urls))
+          folder = Path("images/gallery")
+          folder.mkdir(parents=True, exist_ok=True)
+          replacements = {}
+          success = 0
+          for i, url in enumerate(unique, 1):
+              ext = os.path.splitext(urlparse(url).path)[1].lower()
+              if ext not in (".jpg", ".jpeg", ".png", ".webp", ".gif"):
+                  ext = ".jpg"
+              name = f"photo-{i:02d}{ext}"
+              target = folder / name
+              try:
+                  req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 THATVOICE-media-migration/1.0"})
+                  with urllib.request.urlopen(req, timeout=30) as response:
+                      data = response.read()
+                      content_type = response.headers.get("Content-Type", "")
+                  if not data or not content_type.startswith("image/"):
+                      raise ValueError("Response was not an image")
+                  target.write_bytes(data)
+                  replacements[url] = "/" + str(target).replace(os.sep, "/")
+                  success += 1
+                  print(f"Downloaded {name}: {len(data)} bytes")
+              except Exception as exc:
+                  print(f"FAILED {url}: {exc}")
+          for old, new in replacements.items():
+              source = source.replace(old, new)
+          page.write_text(source, encoding="utf-8")
+          print(f"Imported {success} of {len(unique)} unique original image URLs.")
+          if success == 0:
+              raise SystemExit("No images could be downloaded; website links were left unchanged.")
+          PY
+      - name: Commit independent photo files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add images/gallery index.html
+          if git diff --cached --quiet; then
+            echo "No new local image files to commit."
+          else
+            git commit -m "Import original THATVOICE gallery photographs"
+            git push
+          fi
