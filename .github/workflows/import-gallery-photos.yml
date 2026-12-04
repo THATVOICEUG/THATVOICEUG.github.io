@@ -4,7 +4,6 @@ on:
   push:
     branches: [main]
     paths:
-      - "index.html"
       - ".github/workflows/import-gallery-photos.yml"
   workflow_dispatch:
 
@@ -30,6 +29,9 @@ jobs:
           source = page.read_text(encoding="utf-8")
           urls = re.findall(r'<img[^>]+src=["\'](https://blogger\.googleusercontent\.com/[^"\']+)["\']', source)
           unique = list(dict.fromkeys(html.unescape(u) for u in urls))
+          if not unique:
+              print("No Blogger-hosted image URLs remain; gallery files are already independent.")
+              raise SystemExit(0)
           folder = Path("images/gallery")
           folder.mkdir(parents=True, exist_ok=True)
           replacements = {}
